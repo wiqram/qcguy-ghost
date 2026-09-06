@@ -90,6 +90,8 @@ into MySQL with the one-off Job `k8s/mysql-migration-job.yaml`
 ## Verify after restore
 - `kubectl top pod -n qcguy` — Ghost CPU idle; logs show **no** `getTime is not a function`.
 - Row counts of `posts` / `members` / `emails` match the dump or last-known values.
+- `email_batches.error_data` is `longtext`, not `text` (see Notes). Check with
+  `SHOW COLUMNS FROM email_batches LIKE 'error_data';` and re-apply the ALTER if needed.
 - `https://www.qcguy.com/` and `/ghost/` return 200; spot-check a known post and member.
 
 ## Notes
@@ -100,5 +102,16 @@ into MySQL with the one-off Job `k8s/mysql-migration-job.yaml`
   matches the recreated `ghost` user and a raw-datadir restore **unless the password was
   rotated after the backup** — in that case prefer the logical-dump path (step 3), which
   re-creates the user/grant against the current Vault password.
+- **Manual schema change: `email_batches.error_data` is widened to LONGTEXT** (applied
+  2026-09-06, not tracked by Ghost migrations). Ghost stores the full newsletter HTML plus
+  recipient list in that column when a send fails; with the stock `TEXT` (64 KB) type the
+  write fails with `Data too long for column 'error_data'`, the email/batch rows stay stuck
+  in `submitting`, and Ghost Admin shows the post as "sent" with no Retry button (this hid
+  a Mailgun 429 daily-limit failure on 2026-09-01). A raw-datadir restore (step 1) keeps the
+  change; a logical-dump restore made after 2026-09-06 keeps it too; a **clean/empty-MySQL
+  boot or any older dump does not**. Re-apply with:
+  ```sql
+  ALTER TABLE email_batches MODIFY error_data LONGTEXT NULL;
+  ```
 - Keep the Ghost image pinned to the version that produced the backup (`ghost:6.47.0` in
   `compiled.yaml`); a newer image could attempt migrations against restored data.
