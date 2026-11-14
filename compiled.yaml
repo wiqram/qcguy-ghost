@@ -155,7 +155,7 @@ spec:
         - env:
             - name: url
               value: https://www.qcguy.com
-          image: ghost:6.47.0
+          image: ghost:6.77.0
           #imagePullPolicy: Always
           name: qcguy
           # Copy the Vault-rendered config to where Ghost expects it, then start Ghost
@@ -245,10 +245,18 @@ spec:
       serviceAccountName: vault-secrets
       containers:
         - name: mysql
-          image: mysql:8.0
-          # Force native auth so Ghost's mysql2 driver can never be rejected by
-          # caching_sha2_password mid-cutover.
-          args: ["--default-authentication-plugin=mysql_native_password"]
+          # 8.4 LTS since 2026-11-14 (8.0 went EOL 2026-04). Pinned to a patch: a floating
+          # tag is a silent major-version move on the next pull.
+          image: mysql:8.4.13
+          # Every account here (ghost, root) uses mysql_native_password. 8.4 REMOVED
+          # --default-authentication-plugin (mysqld refuses to start with it) and disables
+          # the native plugin by default, so without this Ghost can no longer log in.
+          # Collation: the ghost tables were converted to utf8mb4_0900_ai_ci on 2026-11-14
+          # (they were legacy utf8mb4_general_ci, and Ghost 6.77's new tables — created with
+          # no COLLATE — got 0900_ai_ci and failed their foreign keys to members.id).
+          # 8.4 has no server option to change utf8mb4's default collation, so aligning the
+          # tables is the fix; do not convert them back.
+          args: ["--mysql-native-password=ON"]
           env:
             - name: MYSQL_ROOT_PASSWORD_FILE
               value: /vault/secrets/mysql-root
@@ -391,7 +399,7 @@ spec:
                 claimName: qcguy-mysql-backups-pvc
           containers:
             - name: mysql-backup
-              image: mysql:8.0
+              image: mysql:8.4.13
               imagePullPolicy: IfNotPresent
               # bash (not sh): the prune uses associative arrays + [[ =~ ]], and
               # pipefail makes a failed mysqldump abort before any pruning.

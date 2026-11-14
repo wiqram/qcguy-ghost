@@ -95,6 +95,15 @@ into MySQL with the one-off Job `k8s/mysql-migration-job.yaml`
 - `https://www.qcguy.com/` and `/ghost/` return 200; spot-check a known post and member.
 
 ## Notes
+
+- **MySQL is 8.4 LTS and the ghost tables are `utf8mb4_0900_ai_ci` (since 2026-11-14).**
+  Upgraded from 8.0.46 in place (data-dictionary 80023 -> 80300), so a raw datadir from
+  before that date is an 8.0 datadir: 8.4 will upgrade it again on start, but an 8.4
+  datadir can NOT be opened by 8.0. The tables were converted from the legacy
+  `utf8mb4_general_ci` because Ghost 6.77 creates new tables without a COLLATE and they
+  failed their foreign keys to `members.id`; a logical dump restored into a fresh MySQL 8.4
+  keeps 0900_ai_ci. `--mysql-native-password=ON` is required (all accounts use native auth).
+  Pre-upgrade copies: `/mnt/minikube-backups/qcguy-pre-upgrade-20261114-0905/`.
 - **Empty-MySQL first boot is a valid state** (verified): Ghost 6.47.0 runs its 301
   migrations, builds the full schema, seeds defaults, and serves a **blank** site. That is
   the "no backup, start clean" outcome — not an error.
