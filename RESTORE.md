@@ -90,8 +90,9 @@ into MySQL with the one-off Job `k8s/mysql-migration-job.yaml`
 ## Verify after restore
 - `kubectl top pod -n qcguy` — Ghost CPU idle; logs show **no** `getTime is not a function`.
 - Row counts of `posts` / `members` / `emails` match the dump or last-known values.
-- `email_batches.error_data` is `longtext`, not `text` (see Notes). Check with
-  `SHOW COLUMNS FROM email_batches LIKE 'error_data';` and re-apply the ALTER if needed.
+- The 16 long-text columns are `longtext`, not `text` (see Notes). Check with
+  `SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='ghost' AND data_type='longtext';`
+  (expect 16) and re-apply `scripts/widen-longtext.sql` if lower.
 - `https://www.qcguy.com/` and `/ghost/` return 200; spot-check a known post and member.
 
 ## Notes
@@ -122,5 +123,16 @@ into MySQL with the one-off Job `k8s/mysql-migration-job.yaml`
   ```sql
   ALTER TABLE email_batches MODIFY error_data LONGTEXT NULL;
   ```
+- **Manual schema change: 15 more columns widened to LONGTEXT** (applied 2026-12-08, script
+  `scripts/widen-longtext.sql`). Ghost's `schema.js` marks them `fieldtype: 'long'`, but this
+  DB had them as `TEXT` (64 KB),
+  already so in the pre-8.4-upgrade dump, so not caused by that upgrade. The first article over 64 KB of Lexical JSON failed on every save/publish with a
+  500 `Data too long for column 'lexical'` on `post_revisions` (post `6b16b128...`,
+  2026-12-07/08). Covers `posts.{mobiledoc,lexical,html,plaintext}`,
+  `post_revisions.lexical`, `mobiledoc_revisions.mobiledoc`,
+  `emails.{error_data,html,plaintext,source}`, `snippets.{mobiledoc,lexical}`,
+  `comments.html`, `automation_action_revisions.email_lexical`,
+  `welcome_email_automated_emails.lexical`. Same restore caveat as above: dumps from before
+  2026-12-08 need the script re-applied.
 - Keep the Ghost image pinned to the version that produced the backup (`ghost:6.47.0` in
   `compiled.yaml`); a newer image could attempt migrations against restored data.
